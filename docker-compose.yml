@@ -1,0 +1,133 @@
+# Full stack: Axon Server, PostgreSQL, Eureka, Config, business services, chat-bot, gateway, Angular.
+# Usage:
+#   mvn clean package -DskipTests
+#   docker compose up -d --build
+# Secrets (OPENAI_API_KEY, POSTGRES_PASSWORD) are read from the git-ignored .env file.
+
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 18
+  start_period: 20s
+
+x-spring-env: &spring-env
+  DISCOVERY_SERVICE_URL: http://discovery-service:8761/eureka
+  CONFIG_SERVICE_URL: http://config-service:9999
+  AXON_SERVER: axon-server:8124
+
+services:
+  axon-server:
+    image: axoniq/axonserver:latest
+    hostname: axon-server
+    environment:
+      AXONIQ_AXONSERVER_STANDALONE: "true"
+    ports: ["8024:8024", "8124:8124"]
+    volumes:
+      - axon-data:/axonserver/data
+      - axon-events:/axonserver/events
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8024/actuator/health"]
+      <<: *healthcheck
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ebank}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ebank}
+    ports: ["5432:5432"]
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ebank}"]
+      <<: *healthcheck
+
+  discovery-service:
+    build: ./discovery-service
+    ports: ["8761:8761"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8761/actuator/health"]
+      <<: *healthcheck
+
+  config-service:
+    build: ./config-service
+    ports: ["9999:9999"]
+    environment:
+      DISCOVERY_SERVICE_URL: http://discovery-service:8761/eureka
+      CONFIG_REPO_LOCATION: file:/config-repo/
+    volumes:
+      - ./config-repo:/config-repo:ro
+    depends_on:
+      discovery-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9999/actuator/health"]
+      <<: *healthcheck
+
+  beneficiary-service:
+    build: ./beneficiary-service
+    ports: ["8081:8081"]
+    environment:
+      <<: *spring-env
+      DB_URL: jdbc:postgresql://postgres:5432/beneficiaries_db
+      DB_USER: ${POSTGRES_USER:-ebank}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-ebank}
+    depends_on:
+      config-service: { condition: service_healthy }
+      axon-server: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      <<: *healthcheck
+
+  transfer-service:
+    build: ./transfer-service
+    ports: ["8082:8082"]
+    environment:
+      <<: *spring-env
+      DB_URL: jdbc:postgresql://postgres:5432/transfers_db
+      DB_USER: ${POSTGRES_USER:-ebank}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-ebank}
+    depends_on:
+      config-service: { condition: service_healthy }
+      axon-server: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      <<: *healthcheck
+
+  chat-bot-service:
+    build: ./chat-bot-service
+    ports: ["8085:8085"]
+    environment:
+      <<: *spring-env
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      BENEFICIARY_MCP_URL: http://beneficiary-service:8081
+      TRANSFER_MCP_URL: http://transfer-service:8082
+    depends_on:
+      beneficiary-service: { condition: service_healthy }
+      transfer-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8085/actuator/health"]
+      <<: *healthcheck
+
+  gateway-service:
+    build: ./gateway-service
+    ports: ["8888:8888"]
+    environment:
+      <<: *spring-env
+    depends_on:
+      config-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8888/actuator/health"]
+      <<: *healthcheck
+
+  frontend:
+    build: ./frontend
+    ports: ["4200:80"]
+    depends_on:
+      gateway-service: { condition: service_healthy }
+
+volumes:
+  axon-data:
+  axon-events:
+  pg-data:

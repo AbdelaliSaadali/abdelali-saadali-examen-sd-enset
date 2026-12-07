@@ -324,6 +324,55 @@ npm install
 npm start        # http://localhost:4200
 ```
 
+## 8. Pipeline DevOps
+
+### Docker
+
+- Un `Dockerfile` par micro-service (`eclipse-temurin:21-jre` + jar construit par Maven) et un
+  `Dockerfile` multi-stage pour le frontend (build `node:22` → fichiers statiques servis par
+  `nginx`, fallback SPA dans `frontend/nginx.conf`).
+- [`docker-compose.yml`](docker-compose.yml) : 9 conteneurs sur un réseau commun.
+  - **Axon Server** (broker + event store, volumes persistants) ;
+  - **PostgreSQL 16** avec une base par service (`beneficiaries_db`, `transfers_db`,
+    [`docker/postgres-init.sql`](docker/postgres-init.sql)) à la place de H2 ;
+  - discovery, config (le dossier `config-repo` est monté en lecture seule), services métier,
+    chat-bot, gateway, frontend ;
+  - les `localhost` sont remplacés par des variables d'environnement résolues sur les noms de
+    services (`DISCOVERY_SERVICE_URL`, `CONFIG_SERVICE_URL`, `AXON_SERVER`, `DB_URL`, URLs MCP) ;
+  - `healthcheck` sur `/actuator/health` et `depends_on: condition: service_healthy` pour respecter
+    l'ordre de démarrage ;
+  - secrets (`OPENAI_API_KEY`, `POSTGRES_PASSWORD`) lus depuis `.env` (non versionné).
+
+```bash
+cp .env.example .env        # puis renseigner OPENAI_API_KEY
+mvn clean package -DskipTests
+docker compose up -d --build
+docker compose ps           # tous les services "healthy"
+```
+Frontend : http://localhost:4200 · Gateway : http://localhost:8888 · Eureka : http://localhost:8761 ·
+Axon Server : http://localhost:8024
+
+### GitHub Actions ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml))
+
+```mermaid
+flowchart LR
+  P[push / PR sur main] --> B[backend<br/>mvn verify<br/>tests Axon]
+  P --> F[frontend<br/>npm ci + ng build]
+  B --> D[docker<br/>compose config + build]
+  F --> D
+  D -->|push sur main| R[(ghcr.io<br/>ebank-*:latest / :sha)]
+```
+
+1. **backend** : JDK 21, `mvn -B clean verify` (compilation de tous les modules + 30 tests
+   unitaires), rapports de tests et jars publiés comme artefacts ;
+2. **frontend** : Node 22, `npm ci`, build Angular de production ;
+3. **docker** : validation du compose, construction des 7 images, puis sur `main` publication dans
+   GitHub Container Registry (`ghcr.io/<owner>/ebank-<service>:latest` et `:<sha>`).
+
+Déploiement : sur un serveur cible, `docker compose pull && docker compose up -d` avec les images
+publiées (ou un manifeste Kubernetes par service : Deployment + Service, ConfigMap pour les URLs,
+Secret pour la clé OpenAI, probes sur `/actuator/health`).
+
 ## Lancer en local
 
 ```bash
