@@ -242,6 +242,41 @@ Toute autre transition (ex. `EXECUTED → CANCELED`, `CANCELED → EXECUTED`, `P
 Tests : `mvn -pl transfer-service test` (22 tests : règles de création + matrice complète des
 transitions) et `./scripts/test-transfer.sh`.
 
+## 5. Assistant conversationnel (chat-bot-service)
+
+```mermaid
+flowchart LR
+  U[Client] -->|GET /chat?query=| GW[gateway :8888] --> BOT
+  subgraph BOT[chat-bot-service :8085]
+    A[EBankAgent<br/>ChatClient + mémoire] --> TC[MCP client<br/>ToolCallbackProvider]
+  end
+  A <-->|function calling| LLM[(OpenAI gpt-4o-mini)]
+  TC -->|MCP Streamable HTTP /mcp| BS[beneficiary-service<br/>BeneficiaryMcpTools]
+  TC -->|MCP Streamable HTTP /mcp| TS[transfer-service<br/>TransferMcpTools]
+  BS -->|QueryGateway| RB[(read model)]
+  TS -->|QueryGateway| RT[(read model)]
+```
+
+- **Serveurs MCP** (`spring-ai-starter-mcp-server-webmvc`, protocole Streamable HTTP, endpoint `/mcp`)
+  dans les services métier. Les outils (`@McpTool`) n'utilisent que le **QueryGateway** : l'agent
+  n'interagit qu'avec la **partie lecture** (CQRS), il ne peut rien modifier.
+  - beneficiary-service : `listBeneficiaries`, `getBeneficiaryById`, `searchBeneficiaries`
+  - transfer-service : `listTransfers`, `getTransferById`, `getTransfersByBeneficiary`, `getTransfersByStatus`
+- **Agent** (`chat-bot-service`, Spring AI 1.1) : `ChatClient` + prompt système (assistant bancaire,
+  lecture seule, réponses en tableaux Markdown) + outils MCP découverts automatiquement +
+  `MessageChatMemoryAdvisor` (mémoire par `conversationId`). Boucle ReAct : le LLM choisit l'outil,
+  Spring AI l'appelle via MCP, le résultat est renvoyé au LLM. Chaque appel est journalisé par
+  `LoggingToolCallback`.
+- La clé OpenAI n'est jamais dans le dépôt : variable `OPENAI_API_KEY` lue depuis `.env`
+  (ignoré par Git, modèle : `.env.example`).
+
+| Méthode | URL | Description |
+|---|---|---|
+| GET | `/chat?query=...&conversationId=...` | Question à l'assistant (réponse Markdown) |
+| GET | `/chat/tools` | Outils MCP découverts |
+
+Test : `./scripts/test-chatbot.sh` (questions via la gateway + liste des appels d'outils).
+
 ## 6. Services techniques
 
 - **discovery-service** (Eureka Server, `@EnableEurekaServer`, :8761) : tous les services s'y
