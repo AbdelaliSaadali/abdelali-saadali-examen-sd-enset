@@ -36,7 +36,7 @@ flowchart LR
   (options natives de Keycloak).
 
 Le flux *password* (direct access grant) est activé uniquement pour la démo en ligne de commande
-(`scripts/test-security.sh`) ; il serait désactivé en production.
+(`curl`) ; il serait désactivé en production.
 
 ## 3. Contrôle d'accès
 
@@ -118,7 +118,11 @@ activé par le profil `secure` ([config-repo/gateway-service-secure.yml](../conf
 ```bash
 mvn clean package -DskipTests
 docker compose --profile security up -d --build
-./scripts/test-security.sh
+TOKEN=$(curl -s -d grant_type=password -d client_id=ebank-frontend -d username=client1 -d password=... \
+  http://localhost:8080/realms/ebank/protocol/openid-connect/token | jq -r .access_token)
+curl -i http://localhost:8889/query/transfers                                   # 401
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8889/query/transfers # 200
+curl -i -X PUT -H "Authorization: Bearer $TOKEN" http://localhost:8889/commands/transfers/{id}/execute  # 403 (ADMIN)
 ```
 
 - Keycloak : http://localhost:8080 (console admin `admin` / valeur de `KEYCLOAK_ADMIN_PASSWORD`)

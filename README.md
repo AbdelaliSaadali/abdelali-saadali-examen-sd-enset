@@ -195,7 +195,7 @@ RIB valides pour les tests : `007780000123456789012396`, `1810000000987654321000
 `230780001234560000009994`, `011010000011112222333323`.
 
 Tests : `mvn -pl beneficiary-service test` (8 tests `AggregateTestFixture` given/when/then) et
-`./scripts/test-beneficiary.sh` (scénario de bout en bout).
+Swagger UI (`http://localhost:8081/swagger-ui.html`) pour les tests de bout en bout.
 
 ## 4. Service des virements (transfer-service)
 
@@ -240,7 +240,7 @@ Toute autre transition (ex. `EXECUTED → CANCELED`, `CANCELED → EXECUTED`, `P
 | GET | `/query/transfers/status/{status}` | Virements par état |
 
 Tests : `mvn -pl transfer-service test` (22 tests : règles de création + matrice complète des
-transitions) et `./scripts/test-transfer.sh`.
+transitions) et Swagger UI (`http://localhost:8082/swagger-ui.html`).
 
 ## 5. Assistant conversationnel (chat-bot-service)
 
@@ -275,7 +275,7 @@ flowchart LR
 | GET | `/chat?query=...&conversationId=...` | Question à l'assistant (réponse Markdown) |
 | GET | `/chat/tools` | Outils MCP découverts |
 
-Test : `./scripts/test-chatbot.sh` (questions via la gateway + liste des appels d'outils).
+Test : `curl "http://localhost:8888/chat?query=Quels%20sont%20mes%20b%C3%A9n%C3%A9ficiaires"` puis les appels d'outils dans les logs du service.
 
 ## 6. Services techniques
 
@@ -411,7 +411,11 @@ Démonstration (implémentée) :
 
 ```bash
 docker compose --profile security up -d --build   # + Keycloak :8080 et gateway sécurisée :8889
-./scripts/test-security.sh                          # 401 / 200 / 403 / 200 selon le token
+TOKEN=$(curl -s -d grant_type=password -d client_id=ebank-frontend -d username=client1 -d password=... \
+  http://localhost:8080/realms/ebank/protocol/openid-connect/token | jq -r .access_token)
+curl -i http://localhost:8889/query/transfers                                   # 401
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8889/query/transfers # 200
+curl -i -X PUT -H "Authorization: Bearer $TOKEN" http://localhost:8889/commands/transfers/{id}/execute  # 403 (ADMIN)
 ```
 
 ## Lancer en local
@@ -419,8 +423,6 @@ docker compose --profile security up -d --build   # + Keycloak :8080 et gateway 
 ```bash
 mvn clean install
 ./scripts/start-all.sh          # Axon Server + tous les services dans l'ordre
-./scripts/test-beneficiary.sh http://localhost:8888
-./scripts/test-transfer.sh http://localhost:8888 http://localhost:8888
 ./scripts/stop-all.sh
 ```
 
