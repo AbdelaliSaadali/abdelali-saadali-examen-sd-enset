@@ -360,14 +360,15 @@ flowchart LR
   P --> F[frontend<br/>npm ci + ng build]
   B --> D[docker<br/>compose config + build]
   F --> D
-  D -->|push sur main| R[(ghcr.io<br/>ebank-*:latest / :sha)]
+  D -->|push sur main| R[(ghcr.io<br/>un package, un tag par service)]
 ```
 
 1. **backend** : JDK 21, `mvn -B clean verify` (compilation de tous les modules + 30 tests
    unitaires), rapports de tests et jars publiés comme artefacts ;
 2. **frontend** : Node 22, `npm ci`, build Angular de production ;
 3. **docker** : validation du compose, construction des 7 images, puis sur `main` publication dans
-   GitHub Container Registry (`ghcr.io/<owner>/ebank-<service>:latest` et `:<sha>`).
+   GitHub Container Registry, dans un seul package lié au dépôt
+   (`ghcr.io/abdelalisaadali/abdelali-saadali-examen-sd-enset:<service>` et `:<service>-<sha>`).
 
 Déploiement : sur un serveur cible, `docker compose pull && docker compose up -d` avec les images
 publiées (ou un manifeste Kubernetes par service : Deployment + Service, ConfigMap pour les URLs,

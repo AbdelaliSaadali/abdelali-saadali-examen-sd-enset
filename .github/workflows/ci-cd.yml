@@ -75,14 +75,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # All images go to ONE package named after the repository (one tag per service).
+      # GHCR refuses to create new packages from GITHUB_TOKEN when layers are mounted from
+      # another package, a single package linked to the repository avoids that.
       - name: Push images
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE=ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
           PROJECT=$(basename "$PWD")
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
           for svc in discovery-service config-service gateway-service beneficiary-service transfer-service chat-bot-service frontend; do
-            for tag in latest ${{ github.sha }}; do
-              docker tag "$PROJECT-$svc" "ghcr.io/$OWNER/ebank-$svc:$tag"
-              docker push "ghcr.io/$OWNER/ebank-$svc:$tag"
+            for tag in "$svc" "$svc-$SHORT_SHA"; do
+              docker tag "$PROJECT-$svc" "$IMAGE:$tag"
+              docker push "$IMAGE:$tag"
             done
           done
