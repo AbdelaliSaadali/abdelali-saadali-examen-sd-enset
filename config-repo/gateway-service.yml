@@ -1,0 +1,49 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # Static routes: one entry per business API, load balanced through Eureka (lb://)
+          routes:
+            - id: beneficiary-commands
+              uri: lb://BENEFICIARY-SERVICE
+              predicates:
+                - Path=/commands/beneficiaries/**
+            - id: beneficiary-queries
+              uri: lb://BENEFICIARY-SERVICE
+              predicates:
+                - Path=/query/beneficiaries/**
+            - id: transfer-commands
+              uri: lb://TRANSFER-SERVICE
+              predicates:
+                - Path=/commands/transfers/**
+            - id: transfer-queries
+              uri: lb://TRANSFER-SERVICE
+              predicates:
+                - Path=/query/transfers/**
+            - id: chat-bot
+              uri: lb://CHAT-BOT-SERVICE
+              predicates:
+                - Path=/chat/**
+          # Dynamic routes: http://localhost:8888/TRANSFER-SERVICE/query/transfers
+          discovery:
+            locator:
+              enabled: true
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowedOrigins: "http://localhost:4200"
+                allowedMethods: "*"
+                allowedHeaders: "*"
+management:
+  endpoint:
+    gateway:
+      access: unrestricted
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+eureka:
+  client:
+    # Pick up new instances faster than the 30 s default (useful in a POC)
+    registry-fetch-interval-seconds: 5

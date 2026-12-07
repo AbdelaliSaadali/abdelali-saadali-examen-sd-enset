@@ -242,15 +242,41 @@ Toute autre transition (ex. `EXECUTED → CANCELED`, `CANCELED → EXECUTED`, `P
 Tests : `mvn -pl transfer-service test` (22 tests : règles de création + matrice complète des
 transitions) et `./scripts/test-transfer.sh`.
 
+## 6. Services techniques
+
+- **discovery-service** (Eureka Server, `@EnableEurekaServer`, :8761) : tous les services s'y
+  enregistrent (`BENEFICIARY-SERVICE`, `TRANSFER-SERVICE`, `CHAT-BOT-SERVICE`, `GATEWAY-SERVICE`,
+  `CONFIG-SERVICE`). Dashboard : http://localhost:8761
+- **config-service** (Spring Cloud Config Server, `@EnableConfigServer`, :9999), backend `native`
+  sur le dossier [`config-repo/`](config-repo) :
+  - `application.properties` : configuration commune (Eureka, Axon Server, sérialisation Jackson,
+    actuator) ;
+  - `beneficiary-service.properties`, `transfer-service.properties` : datasource de chaque service ;
+  - `gateway-service.yml` : routes et CORS de la passerelle.
+  Les services n'ont plus localement que leur nom, leur port et
+  `spring.config.import=optional:configserver:${CONFIG_SERVICE_URL:http://localhost:9999}`.
+  Vérification : `GET http://localhost:9999/transfer-service/default` et
+  `GET http://localhost:8888/query/transfers/config` (valeurs lues depuis le config-service,
+  `@RefreshScope` + `POST /actuator/refresh` pour un rechargement à chaud).
+- **gateway-service** (Spring Cloud Gateway **réactif** WebFlux/Netty, :8888) :
+  - routes statiques `lb://` (load balancing via Eureka) : `/commands/beneficiaries/**`,
+    `/query/beneficiaries/**` → BENEFICIARY-SERVICE ; `/commands/transfers/**`, `/query/transfers/**`
+    → TRANSFER-SERVICE ; `/chat/**` → CHAT-BOT-SERVICE ;
+  - routes dynamiques (discovery locator) : `http://localhost:8888/TRANSFER-SERVICE/query/transfers` ;
+  - CORS centralisé pour le frontend (`http://localhost:4200`) ;
+  - liste des routes : `GET http://localhost:8888/actuator/gateway/routes`.
+
+Ordre de démarrage : Axon Server → discovery → config → services métier → gateway
+(`./scripts/start-all.sh`, arrêt `./scripts/stop-all.sh`, logs dans `logs/`).
+
 ## Lancer en local
 
 ```bash
-docker run -d --name axonserver -p 8024:8024 -p 8124:8124 -e AXONIQ_AXONSERVER_STANDALONE=true axoniq/axonserver
 mvn clean install
-java -jar beneficiary-service/target/beneficiary-service-1.0.0.jar
-java -jar transfer-service/target/transfer-service-1.0.0.jar
-./scripts/test-beneficiary.sh
-./scripts/test-transfer.sh
+./scripts/start-all.sh          # Axon Server + tous les services dans l'ordre
+./scripts/test-beneficiary.sh http://localhost:8888
+./scripts/test-transfer.sh http://localhost:8888 http://localhost:8888
+./scripts/stop-all.sh
 ```
 
 ## Technologies
