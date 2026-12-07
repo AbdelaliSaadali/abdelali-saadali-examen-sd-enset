@@ -304,6 +304,26 @@ Test : `./scripts/test-chatbot.sh` (questions via la gateway + liste des appels 
 Ordre de démarrage : Axon Server → discovery → config → services métier → gateway
 (`./scripts/start-all.sh`, arrêt `./scripts/stop-all.sh`, logs dans `logs/`).
 
+## 7. Interface web (frontend, Angular 22)
+
+Application Angular standalone (signals, `HttpClient`, nouveau control flow `@if/@for`) qui
+n'appelle **que la gateway** (`http://localhost:8888`, CORS autorisé pour `http://localhost:4200`).
+
+| Page | Fonctionnalités | API utilisées |
+|---|---|---|
+| `/beneficiaires` | liste, recherche, ajout, modification, suppression ; erreurs métier affichées (RIB invalide…) | `/query/beneficiaries`, `/commands/beneficiaries` |
+| `/virements` | liste, filtre par état, nouveau virement (normal / instantané), actions Exécuter / Rejeter (motif) / Annuler visibles uniquement pour un virement `PENDING` | `/query/transfers`, `/commands/transfers` |
+| `/assistant` | conversation avec l'agent IA, réponses Markdown rendues avec `marked` | `/chat` |
+
+Le read model étant mis à jour de façon asynchrone (consistance éventuelle), la liste est
+rechargée ~400 ms après chaque commande.
+
+```bash
+cd frontend
+npm install
+npm start        # http://localhost:4200
+```
+
 ## Lancer en local
 
 ```bash

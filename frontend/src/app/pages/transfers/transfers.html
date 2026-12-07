@@ -1,0 +1,89 @@
+<h1>Virements</h1>
+
+<p class="filters">
+  Afficher :
+  <button class="link" [class.current]="filter() === null" (click)="setFilter(null)">tous</button>
+  @for (s of statuses; track s) {
+    · <button class="link" [class.current]="filter() === s" (click)="setFilter(s)">{{ labels[s].toLowerCase() }}</button>
+  }
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Date</th>
+      <th>Bénéficiaire</th>
+      <th>Motif</th>
+      <th>Type</th>
+      <th class="num">Montant (DH)</th>
+      <th>État</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (t of transfers(); track t.id) {
+      <tr>
+        <td>{{ t.date | date: 'dd/MM/yyyy HH:mm' }}</td>
+        <td>{{ t.beneficiaryName }}</td>
+        <td>{{ t.description }}</td>
+        <td>{{ t.type === 'INSTANT' ? 'Instantané' : 'Normal' }}</td>
+        <td class="num">{{ t.amount | number: '1.2-2' : 'fr' }}</td>
+        <td>
+          <span class="status-{{ t.status.toLowerCase() }}">{{ labels[t.status] }}</span>
+          @if (t.statusReason && t.status === 'REJECTED') {
+            <span class="muted"> — {{ t.statusReason }}</span>
+          }
+        </td>
+        <td class="actions">
+          @if (t.status === 'PENDING') {
+            <button class="link" (click)="change(t, 'EXECUTED')">Exécuter</button>
+            <button class="link" (click)="change(t, 'REJECTED')">Rejeter</button>
+            <button class="link danger" (click)="change(t, 'CANCELED')">Annuler</button>
+          }
+        </td>
+      </tr>
+    } @empty {
+      <tr><td colspan="7" class="muted">Aucun virement.</td></tr>
+    }
+  </tbody>
+</table>
+
+<h2>Nouveau virement</h2>
+
+<form class="fields" (ngSubmit)="create()">
+  <label>
+    Bénéficiaire
+    <select name="beneficiaryId" [(ngModel)]="form.beneficiaryId">
+      <option value="" disabled>Choisir…</option>
+      @for (b of beneficiaries(); track b.id) {
+        <option [value]="b.id">{{ b.firstName }} {{ b.lastName }} (…{{ b.rib.slice(-6) }})</option>
+      }
+    </select>
+  </label>
+  <label class="wide">
+    Compte débité (RIB)
+    <input name="sourceRib" [(ngModel)]="form.sourceRib" class="mono" />
+  </label>
+  <label>
+    Montant (DH)
+    <input name="amount" type="number" min="0" step="0.01" [(ngModel)]="form.amount" />
+  </label>
+  <label class="wide">
+    Motif
+    <input name="description" [(ngModel)]="form.description" />
+  </label>
+  <fieldset class="radios">
+    <legend>Type</legend>
+    <label><input type="radio" name="type" value="NORMAL" [(ngModel)]="form.type" /> Normal</label>
+    <label><input type="radio" name="type" value="INSTANT" [(ngModel)]="form.type" /> Instantané</label>
+  </fieldset>
+  <div class="buttons">
+    <button type="submit" class="primary">Envoyer</button>
+  </div>
+</form>
+<p class="note">
+  Montant minimum : plus de 100 DH. Le solde du compte débité doit couvrir le montant.
+</p>
+
+@if (error()) { <p class="error">{{ error() }}</p> }
+@if (info()) { <p class="info">{{ info() }}</p> }

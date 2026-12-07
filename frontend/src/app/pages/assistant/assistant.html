@@ -1,0 +1,32 @@
+<h1>Assistant</h1>
+<p class="muted">
+  Posez une question sur vos bénéficiaires ou vos virements. L'assistant consulte les services
+  de la banque en lecture seule.
+</p>
+
+<div class="conversation">
+  @for (m of messages(); track $index) {
+    @if (m.from === 'user') {
+      <p class="question"><strong>Vous :</strong> {{ m.text }}</p>
+    } @else {
+      <div class="answer" [innerHTML]="m.html"></div>
+    }
+  }
+  @if (waiting()) {
+    <p class="muted">L'assistant consulte vos données…</p>
+  }
+</div>
+
+<form class="ask" (ngSubmit)="send()">
+  <input name="question" [(ngModel)]="question" placeholder="Votre question" autocomplete="off" />
+  <button type="submit" class="primary" [disabled]="waiting()">Envoyer</button>
+</form>
+
+@if (messages().length === 0) {
+  <p class="note">
+    Exemples :
+    @for (e of examples; track e) {
+      <button class="link" (click)="send(e)">{{ e }}</button>@if (!$last) { · }
+    }
+  </p>
+}

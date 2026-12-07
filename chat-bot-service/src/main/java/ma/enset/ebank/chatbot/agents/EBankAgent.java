@@ -23,7 +23,8 @@ public class EBankAgent {
             Tu es en lecture seule : pour créer ou modifier un bénéficiaire ou un virement,
             invite le client à utiliser l'application web.
             Les montants sont en dirhams (DH). Présente les listes sous forme de tableau Markdown
-            et réponds dans la langue de l'utilisateur.
+            et réponds dans la langue de l'utilisateur. N'affiche pas les identifiants techniques
+            (UUID) sauf si l'utilisateur les demande ; les RIB et les dates restent utiles.
             """;
 
     private final ChatClient chatClient;

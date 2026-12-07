@@ -1,0 +1,72 @@
+<h1>Bénéficiaires</h1>
+
+<form class="search" (ngSubmit)="load()">
+  <input name="keyword" [(ngModel)]="keyword" placeholder="Nom ou RIB" />
+  <button type="submit" class="link">Rechercher</button>
+  @if (keyword) {
+    <button type="button" class="link muted" (click)="keyword = ''; load()">Effacer</button>
+  }
+</form>
+
+<table>
+  <thead>
+    <tr>
+      <th>Nom</th>
+      <th>Type</th>
+      <th>RIB</th>
+      <th>Ajouté le</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (b of beneficiaries(); track b.id) {
+      <tr>
+        <td>{{ b.firstName }} {{ b.lastName }}</td>
+        <td>{{ b.personType === 'PHYSIQUE' ? 'Personne physique' : 'Personne morale' }}</td>
+        <td class="mono">{{ formatRib(b.rib) }}</td>
+        <td>{{ b.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+        <td class="actions">
+          <button class="link" (click)="edit(b)">Modifier</button>
+          <button class="link danger" (click)="remove(b)">Supprimer</button>
+        </td>
+      </tr>
+    } @empty {
+      <tr><td colspan="5" class="muted">Aucun bénéficiaire.</td></tr>
+    }
+  </tbody>
+</table>
+
+<h2>{{ editingId() ? 'Modifier le bénéficiaire' : 'Nouveau bénéficiaire' }}</h2>
+
+<form class="fields" (ngSubmit)="save()">
+  <label>
+    Type
+    <select name="personType" [(ngModel)]="form.personType">
+      <option value="PHYSIQUE">Personne physique</option>
+      <option value="MORALE">Personne morale</option>
+    </select>
+  </label>
+  @if (form.personType === 'PHYSIQUE') {
+    <label>
+      Prénom
+      <input name="firstName" [(ngModel)]="form.firstName" />
+    </label>
+  }
+  <label>
+    {{ form.personType === 'PHYSIQUE' ? 'Nom' : 'Raison sociale' }}
+    <input name="lastName" [(ngModel)]="form.lastName" />
+  </label>
+  <label class="wide">
+    RIB (24 chiffres)
+    <input name="rib" [(ngModel)]="form.rib" class="mono" placeholder="007 780 0001234567890123 96" />
+  </label>
+  <div class="buttons">
+    <button type="submit" class="primary">{{ editingId() ? 'Enregistrer' : 'Ajouter' }}</button>
+    @if (editingId()) {
+      <button type="button" class="link muted" (click)="cancelEdit()">Annuler</button>
+    }
+  </div>
+</form>
+
+@if (error()) { <p class="error">{{ error() }}</p> }
+@if (info()) { <p class="info">{{ info() }}</p> }
