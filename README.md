@@ -374,6 +374,46 @@ Déploiement : sur un serveur cible, `docker compose pull && docker compose up -
 publiées (ou un manifeste Kubernetes par service : Deployment + Service, ConfigMap pour les URLs,
 Secret pour la clé OpenAI, probes sur `/actuator/health`).
 
+## 9. Sécurité
+
+Détail complet : [docs/SECURITY.md](docs/SECURITY.md).
+
+```mermaid
+sequenceDiagram
+  participant U as Navigateur
+  participant KC as Keycloak (realm ebank)
+  participant GW as Gateway (resource server)
+  participant S as Service métier
+  U->>KC: login (Authorization Code + PKCE)
+  KC-->>U: access token JWT (roles CLIENT / ADMIN)
+  U->>GW: requête + Authorization: Bearer JWT
+  GW->>KC: clés publiques (JWKS, mises en cache)
+  alt token absent / invalide
+    GW-->>U: 401
+  else rôle insuffisant
+    GW-->>U: 403
+  else autorisé
+    GW->>S: requête routée (JWT relayé)
+    S-->>U: réponse
+  end
+```
+
+- **Authentification** : Keycloak (OIDC), client public `ebank-frontend` avec PKCE, rôles
+  `CLIENT` et `ADMIN`.
+- **Contrôle d'accès** : la gateway valide le JWT et applique les règles par rôle (seul un ADMIN
+  exécute, rejette ou change le statut d'un virement ; `/actuator/**` est fermé). Cible : chaque
+  service est aussi resource server et filtre les données par propriétaire (`sub` du JWT).
+- **Communication entre services** : réseau privé, seule la gateway est exposée en HTTPS, mTLS
+  (ou service mesh), Axon Server avec TLS et token, Eureka/Config protégés, secrets dans Vault.
+- **Assistant IA** : outils MCP en lecture seule, JWT de l'utilisateur relayé aux serveurs MCP.
+
+Démonstration (implémentée) :
+
+```bash
+docker compose --profile security up -d --build   # + Keycloak :8080 et gateway sécurisée :8889
+./scripts/test-security.sh                          # 401 / 200 / 403 / 200 selon le token
+```
+
 ## Lancer en local
 
 ```bash
@@ -387,4 +427,4 @@ mvn clean install
 ## Technologies
 
 Java 21 · Spring Boot 3.5.10 · Spring Cloud 2025.0.1 · Axon Framework 4.11.3 + Axon Server ·
-Spring AI 1.1.8 (MCP) · H2 · Angular · Docker / Docker Compose · GitHub Actions
+Spring AI 1.1.8 (MCP) · Spring Security + Keycloak · H2 / PostgreSQL · Angular · Docker / Docker Compose · GitHub Actions

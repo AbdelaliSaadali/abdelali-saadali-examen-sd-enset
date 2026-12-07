@@ -1,0 +1,7 @@
+# Profile "secure": the gateway validates the JWT signature with the Keycloak public keys
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${KEYCLOAK_JWKS_URI:http://localhost:8080/realms/ebank/protocol/openid-connect/certs}

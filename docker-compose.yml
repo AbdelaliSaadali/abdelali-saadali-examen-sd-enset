@@ -127,6 +127,31 @@ services:
     depends_on:
       gateway-service: { condition: service_healthy }
 
+  # ----- Security demo (docker compose --profile security up -d) -----
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3
+    profiles: [security]
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    ports: ["8080:8080"]
+    volumes:
+      - ./docker/keycloak/ebank-realm.json:/opt/keycloak/data/import/ebank-realm.json:ro
+
+  # Same gateway image with the "secure" profile: every route requires a Keycloak JWT
+  gateway-secure:
+    build: ./gateway-service
+    profiles: [security]
+    ports: ["8889:8888"]
+    environment:
+      <<: *spring-env
+      SPRING_PROFILES_ACTIVE: secure
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/ebank/protocol/openid-connect/certs
+    depends_on:
+      config-service: { condition: service_healthy }
+      keycloak: { condition: service_started }
+
 volumes:
   axon-data:
   axon-events:
