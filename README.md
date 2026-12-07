@@ -1,0 +1,212 @@
+# E-Bank Transfers — CQRS / Event Sourcing POC
+
+Examen Systèmes Distribués Agentiques — ENSET (Pr. Mohamed YOUSSFI)
+Auteur : Abdelali SAADALI
+
+POC d'une application permettant aux clients d'une banque de gérer leurs **bénéficiaires** et leurs
+**virements**, basée sur des micro-services Spring Boot / Spring Cloud / Axon Framework (CQRS + Event
+Sourcing), avec un assistant conversationnel connecté aux services métier via **MCP**.
+
+## 1. Architecture technique
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    WEB[Frontend Angular]
+    MOB[Mobile]
+  end
+  WEB -->|HTTP REST| GW[gateway-service<br/>Spring Cloud Gateway réactif :8888]
+  MOB --> GW
+  GW -->|lb://| BS[beneficiary-service :8081]
+  GW -->|lb://| TS[transfer-service :8082]
+  GW -->|lb://| BOT[chat-bot-service :8085<br/>Agent Spring AI]
+
+  BOT -->|MCP Streamable HTTP<br/>outils lecture| BS
+  BOT -->|MCP Streamable HTTP<br/>outils lecture| TS
+  BOT -->|HTTP| LLM[(LLM)]
+
+  BS <-->|gRPC: commandes / événements / requêtes| AX[(Axon Server :8024/:8124<br/>Message broker + Event Store)]
+  TS <-->|gRPC| AX
+
+  BS --- DB1[(H2 / PostgreSQL<br/>read model bénéficiaires)]
+  TS --- DB2[(H2 / PostgreSQL<br/>read model virements)]
+
+  BS -. register .-> DS[discovery-service<br/>Eureka :8761]
+  TS -. register .-> DS
+  BOT -. register .-> DS
+  GW -. discover .-> DS
+  BS -. config .-> CFG[config-service :9999]
+  TS -. config .-> CFG
+  BOT -. config .-> CFG
+  GW -. config .-> CFG
+```
+
+### CQRS + Event Sourcing dans chaque service métier
+
+```mermaid
+flowchart LR
+  C[REST Command API<br/>/commands/**] -->|CommandGateway| CB((Command Bus))
+  CB --> AG[Aggregate<br/>@CommandHandler = règles métier]
+  AG -->|apply events| ES[(Event Store<br/>Axon Server)]
+  ES -->|@EventSourcingHandler| AG
+  ES -->|Event Bus| EH[Projection<br/>@EventHandler]
+  EH --> RDB[(Read DB JPA)]
+  Q[REST Query API<br/>/query/**] -->|QueryGateway| QB((Query Bus))
+  QB --> QH[@QueryHandler] --> RDB
+```
+
+### Services et ports
+
+| Service | Port | Rôle |
+|---|---|---|
+| discovery-service | 8761 | Eureka Server |
+| config-service | 9999 | Spring Cloud Config Server |
+| gateway-service | 8888 | Spring Cloud Gateway (WebFlux) |
+| beneficiary-service | 8081 | Gestion des bénéficiaires (CQRS/ES) |
+| transfer-service | 8082 | Gestion des virements (CQRS/ES) |
+| chat-bot-service | 8085 | Assistant IA (client MCP) |
+| Axon Server | 8024 (UI) / 8124 (gRPC) | Broker + Event Store |
+| frontend | 4200 | Angular |
+
+### Modules Maven
+
+```
+abdelali-saadali-examen-sd-enset (pom parent)
+├── common-api            commandes, événements, enums partagés (contrat CQRS)
+├── beneficiary-service
+├── transfer-service
+├── chat-bot-service
+├── discovery-service
+├── config-service
+├── gateway-service
+└── frontend (Angular, hors Maven)
+```
+
+## 2. Diagramme de classes global
+
+```mermaid
+classDiagram
+  direction LR
+  class PersonType { <<enum>> PHYSIQUE MORALE }
+  class TransferType { <<enum>> NORMAL INSTANT }
+  class TransferStatus { <<enum>> PENDING EXECUTED REJECTED CANCELED +canTransitionTo(TransferStatus) bool }
+
+  class BeneficiaryAggregate {
+    <<Aggregate>>
+    -String id
+    -String firstName
+    -String lastName
+    -String rib
+    -PersonType personType
+    -boolean deleted
+    +BeneficiaryAggregate(CreateBeneficiaryCommand)
+    +handle(UpdateBeneficiaryCommand)
+    +handle(DeleteBeneficiaryCommand)
+    -isRibValid(String) bool
+  }
+  class Beneficiary {
+    <<Entity read model>>
+    String id
+    String firstName
+    String lastName
+    String rib
+    PersonType personType
+    Instant createdAt
+    Instant updatedAt
+  }
+
+  class TransferAggregate {
+    <<Aggregate>>
+    -String id
+    -String beneficiaryId
+    -String sourceRib
+    -BigDecimal amount
+    -TransferType type
+    -TransferStatus status
+    +TransferAggregate(CreateTransferCommand)
+    +handle(UpdateTransferStatusCommand)
+    -getBalance(String rib) BigDecimal
+  }
+  class Transfer {
+    <<Entity read model>>
+    String id
+    String beneficiaryId
+    String sourceRib
+    BigDecimal amount
+    String description
+    Instant date
+    TransferType type
+    TransferStatus status
+  }
+
+  class CreateBeneficiaryCommand { <<record>> }
+  class UpdateBeneficiaryCommand { <<record>> }
+  class DeleteBeneficiaryCommand { <<record>> }
+  class BeneficiaryCreatedEvent { <<record>> }
+  class BeneficiaryUpdatedEvent { <<record>> }
+  class BeneficiaryDeletedEvent { <<record>> }
+  class CreateTransferCommand { <<record>> }
+  class UpdateTransferStatusCommand { <<record>> }
+  class TransferCreatedEvent { <<record>> }
+  class TransferStatusChangedEvent { <<record>> }
+
+  BeneficiaryAggregate ..> CreateBeneficiaryCommand : handles
+  BeneficiaryAggregate ..> UpdateBeneficiaryCommand : handles
+  BeneficiaryAggregate ..> DeleteBeneficiaryCommand : handles
+  BeneficiaryAggregate ..> BeneficiaryCreatedEvent : applies
+  BeneficiaryAggregate ..> BeneficiaryUpdatedEvent : applies
+  BeneficiaryAggregate ..> BeneficiaryDeletedEvent : applies
+  BeneficiaryCreatedEvent ..> Beneficiary : projected into
+  BeneficiaryAggregate --> PersonType
+
+  TransferAggregate ..> CreateTransferCommand : handles
+  TransferAggregate ..> UpdateTransferStatusCommand : handles
+  TransferAggregate ..> TransferCreatedEvent : applies
+  TransferAggregate ..> TransferStatusChangedEvent : applies
+  TransferCreatedEvent ..> Transfer : projected into
+  TransferAggregate --> TransferType
+  TransferAggregate --> TransferStatus
+  Transfer "*" --> "1" Beneficiary : beneficiaryId
+```
+
+## 3. Service des bénéficiaires (beneficiary-service)
+
+- **Command side** : `BeneficiaryAggregate` (Axon `@Aggregate`). Règles vérifiées dans la fonction de
+  décision avant d'émettre un événement :
+  - type de personne obligatoire ; nom obligatoire ; prénom obligatoire pour une personne physique ;
+  - **validité du RIB** via la méthode privée `isRibValid` qui simule l'appel au service REST de
+    validation : 24 chiffres (banque 3 + ville 3 + compte 16 + clé 2) et `RIB mod 97 == 0`.
+- **Event Store** : Axon Server (événements `BeneficiaryCreatedEvent`, `BeneficiaryUpdatedEvent`,
+  `BeneficiaryDeletedEvent`).
+- **Query side** : projection `BeneficiaryEventHandler` → table `BENEFICIARY` (H2) ; `BeneficiaryQueryHandler`
+  répond aux requêtes via le `QueryGateway`.
+
+| Méthode | URL | Description |
+|---|---|---|
+| POST | `/commands/beneficiaries` | Créer un bénéficiaire |
+| PUT | `/commands/beneficiaries/{id}` | Modifier |
+| DELETE | `/commands/beneficiaries/{id}` | Supprimer |
+| GET | `/commands/beneficiaries/{id}/events` | Événements stockés (Event Store) |
+| GET | `/query/beneficiaries` | Liste (read model) |
+| GET | `/query/beneficiaries/{id}` | Détail |
+| GET | `/query/beneficiaries/search?keyword=` | Recherche |
+
+RIB valides pour les tests : `007780000123456789012396`, `181000000098765432100097`,
+`230780001234560000009994`, `011010000011112222333323`.
+
+Tests : `mvn -pl beneficiary-service test` (8 tests `AggregateTestFixture` given/when/then) et
+`./scripts/test-beneficiary.sh` (scénario de bout en bout).
+
+## Lancer en local
+
+```bash
+docker run -d --name axonserver -p 8024:8024 -p 8124:8124 -e AXONIQ_AXONSERVER_STANDALONE=true axoniq/axonserver
+mvn clean install
+java -jar beneficiary-service/target/beneficiary-service-1.0.0.jar
+./scripts/test-beneficiary.sh
+```
+
+## Technologies
+
+Java 21 · Spring Boot 3.5.10 · Spring Cloud 2025.0.1 · Axon Framework 4.11.3 + Axon Server ·
+Spring AI 1.1.8 (MCP) · H2 · Angular · Docker / Docker Compose · GitHub Actions
