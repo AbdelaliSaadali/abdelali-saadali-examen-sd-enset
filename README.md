@@ -197,13 +197,60 @@ RIB valides pour les tests : `007780000123456789012396`, `1810000000987654321000
 Tests : `mvn -pl beneficiary-service test` (8 tests `AggregateTestFixture` given/when/then) et
 `./scripts/test-beneficiary.sh` (scénario de bout en bout).
 
+## 4. Service des virements (transfer-service)
+
+- **Règles à la création** (fonction de décision de `TransferAggregate`) :
+  - montant **strictement supérieur à 100 DH** (`AmountTooLowException`) ;
+  - **solde du compte source suffisant** : la méthode privée `getBalance(rib)` simule le service
+    core-banking (`007780000123456789012396` → 50 000 DH, `181000000098765432100097` → 500 DH,
+    autres comptes → 10 000 DH) (`InsufficientBalanceException`) ;
+  - RIB source sur 24 chiffres, bénéficiaire et type obligatoires ;
+  - le bénéficiaire doit exister : transfer-service maintient une **projection locale**
+    (`BeneficiaryRef`) alimentée de façon **asynchrone** par les événements de beneficiary-service
+    via Axon Server (aucun appel synchrone entre services).
+- Un virement `NORMAL` est créé en `PENDING` ; un virement `INSTANT` produit `TransferCreatedEvent`
+  puis immédiatement `TransferStatusChangedEvent(PENDING → EXECUTED)`.
+- **Transitions d'état autorisées** (définies dans `TransferStatus.allowedTransitions()` et appliquées
+  par le `@CommandHandler` de mise à jour) :
+
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING : NORMAL
+  [*] --> EXECUTED : INSTANT (PENDING puis EXECUTED)
+  PENDING --> EXECUTED : execute (solde revérifié)
+  PENDING --> REJECTED : reject (banque)
+  PENDING --> CANCELED : cancel (client)
+  EXECUTED --> [*]
+  REJECTED --> [*]
+  CANCELED --> [*]
+```
+
+Toute autre transition (ex. `EXECUTED → CANCELED`, `CANCELED → EXECUTED`, `PENDING → PENDING`) lève
+`IllegalTransferStateException` et aucun événement n'est émis.
+
+| Méthode | URL | Description |
+|---|---|---|
+| POST | `/commands/transfers` | Créer un virement |
+| PUT | `/commands/transfers/{id}/status` | Changer l'état (`{"status":"REJECTED","reason":"..."}`) |
+| PUT | `/commands/transfers/{id}/execute` · `/reject` · `/cancel` | Raccourcis de transition |
+| GET | `/commands/transfers/{id}/events` | Événements stockés |
+| GET | `/query/transfers` | Liste |
+| GET | `/query/transfers/{id}` | Détail |
+| GET | `/query/transfers/beneficiary/{beneficiaryId}` | Virements d'un bénéficiaire |
+| GET | `/query/transfers/status/{status}` | Virements par état |
+
+Tests : `mvn -pl transfer-service test` (22 tests : règles de création + matrice complète des
+transitions) et `./scripts/test-transfer.sh`.
+
 ## Lancer en local
 
 ```bash
 docker run -d --name axonserver -p 8024:8024 -p 8124:8124 -e AXONIQ_AXONSERVER_STANDALONE=true axoniq/axonserver
 mvn clean install
 java -jar beneficiary-service/target/beneficiary-service-1.0.0.jar
+java -jar transfer-service/target/transfer-service-1.0.0.jar
 ./scripts/test-beneficiary.sh
+./scripts/test-transfer.sh
 ```
 
 ## Technologies
